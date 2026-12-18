@@ -3,10 +3,37 @@ const iouSlider = document.getElementById("iou-slider");
 const confValue = document.getElementById("conf-value");
 const iouValue = document.getElementById("iou-value");
 const modelBadge = document.getElementById("model-badge");
+const engineText = document.getElementById("engine-text");
+const viewTitle = document.getElementById("view-title");
 
 const metricLatency = document.getElementById("metric-latency");
 const metricFps = document.getElementById("metric-fps");
 const metricCount = document.getElementById("metric-count");
+
+const runHistory = [];
+
+const VIEW_TITLES = {
+  detection: "Waste Detection",
+  history: "Run History",
+  guide: "Sorting Guide",
+  help: "Help & Resources",
+};
+
+// Sidebar navigation
+document.querySelectorAll(".nav-item").forEach((item) => {
+  item.addEventListener("click", () => {
+    const target = item.dataset.view;
+    document.querySelectorAll(".nav-item").forEach((n) => n.classList.remove("active"));
+    document.querySelectorAll(".view-section").forEach((v) => v.classList.remove("active"));
+    item.classList.add("active");
+    document.getElementById(`view-${target}`).classList.add("active");
+    viewTitle.textContent = VIEW_TITLES[target] || "Waste Detection";
+
+    if (target !== "detection") {
+      stopCamera();
+    }
+  });
+});
 
 confSlider.addEventListener("input", () => {
   confValue.textContent = Number(confSlider.value).toFixed(2);
@@ -21,6 +48,49 @@ function updateTelemetry(latencyMs, fps, count) {
   metricCount.textContent = String(count);
 }
 
+function recordRun(mode, filename, count, latencyMs, countsMap) {
+  runHistory.unshift({
+    time: new Date().toLocaleTimeString(),
+    mode,
+    filename,
+    count,
+    latencyMs: Number(latencyMs).toFixed(1),
+    countsMap: countsMap || {},
+  });
+  renderHistory();
+}
+
+function renderHistory() {
+  const listEl = document.getElementById("history-list");
+  if (runHistory.length === 0) {
+    listEl.className = "guidelines-list empty-state";
+    listEl.textContent = "No image or video runs recorded in this session yet.";
+    return;
+  }
+  listEl.className = "guidelines-list";
+  listEl.innerHTML = runHistory
+    .map((r) => {
+      const breakdown = Object.entries(r.countsMap)
+        .map(([k, v]) => `${k}: ${v}`)
+        .join(", ");
+      return `
+        <div class="guide-card">
+          <div class="guide-head">
+            <span>[${r.mode}] ${r.filename}</span>
+            <span class="guide-bin">${r.count} items · ${r.latencyMs} ms</span>
+          </div>
+          <p class="guide-text">${r.time}${breakdown ? " — " + breakdown : ""}</p>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+document.getElementById("clear-history").addEventListener("click", () => {
+  runHistory.length = 0;
+  renderHistory();
+});
+
 function renderGuidelines(container, guidelines, emptyMessage) {
   if (!guidelines || guidelines.length === 0) {
     container.className = "guidelines-list empty-state";
@@ -33,7 +103,7 @@ function renderGuidelines(container, guidelines, emptyMessage) {
     .map((g) => {
       const qty = g.count ?? g.detections ?? 0;
       return `
-        <div class="guide-card" style="border-left-color: ${g.color_hex || "#10b981"}">
+        <div class="guide-card" style="border-left-color: ${g.color_hex || "#ddf786"}">
           <div class="guide-head">
             <span>${g.category} (${qty})</span>
             <span class="guide-bin">${g.bin_type}</span>
@@ -72,12 +142,17 @@ async function initApp() {
       fetch("/api/categories"),
     ]);
     const health = await healthRes.json();
+    engineText.textContent = "Engine online";
+
+    const helpInfo = document.getElementById("help-model-info");
     if (health.model_mode === "custom_6class") {
       modelBadge.className = "badge badge-ok";
       modelBadge.textContent = "Custom 6-Class YOLOv8";
+      helpInfo.textContent = `Active weights: ${health.weights_source} (Custom 6-Class mode).`;
     } else {
       modelBadge.className = "badge badge-demo";
       modelBadge.textContent = "YOLOv8n COCO Demo Mode";
+      helpInfo.textContent = `Active weights: ${health.weights_source} (COCO Demo Mode).`;
     }
 
     const catData = await catRes.json();
@@ -97,6 +172,7 @@ async function initApp() {
   } catch (err) {
     modelBadge.className = "badge badge-neutral";
     modelBadge.textContent = "Backend Offline";
+    engineText.textContent = "Engine offline";
   }
 }
 
@@ -127,6 +203,7 @@ async function processImageFile(file) {
     imagePreviewWrap.classList.remove("hidden");
     updateTelemetry(data.inference_ms, data.fps_estimate, data.summary.total_items);
     imageStatus.textContent = `Processed ${file.name} (${data.image_width}x${data.image_height}) in ${data.inference_ms} ms.`;
+    recordRun("Image", file.name, data.summary.total_items, data.inference_ms, data.summary.counts);
 
     renderGuidelines(
       imageGuidelines,
@@ -191,6 +268,7 @@ async function processVideoFile(file) {
 
     updateTelemetry(data.avg_inference_ms, data.processing_fps, data.total_detections);
     videoStatus.textContent = `Processed ${data.processed_frames}/${data.total_frames} frames at ${data.processing_fps} FPS.`;
+    recordRun("Video", file.name, data.total_detections, data.avg_inference_ms, data.counts);
 
     videoStatsGrid.classList.remove("hidden");
     videoStatsGrid.innerHTML = `
