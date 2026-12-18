@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Automated Waste Classification System — YOLOv8</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">♻️</div>
+      <div>
+        <h1>YOLOv8 Waste Classifier</h1>
+        <p class="subtitle">Multi-Class Real-Time Waste Detection &amp; Sorting Guidance</p>
+      </div>
+    </div>
+    <div class="status-group">
+      <span id="model-badge" class="badge badge-neutral">Connecting...</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Controls & Live Telemetry -->
+    <section class="panel controls-panel">
+      <div class="controls-grid">
+        <div class="slider-control">
+          <label for="conf-slider">
+            Confidence Threshold: <strong id="conf-value">0.35</strong>
+          </label>
+          <input id="conf-slider" type="range" min="0.10" max="0.90" step="0.05" value="0.35" />
+        </div>
+        <div class="slider-control">
+          <label for="iou-slider">
+            NMS IoU Threshold: <strong id="iou-value">0.45</strong>
+          </label>
+          <input id="iou-slider" type="range" min="0.10" max="0.90" step="0.05" value="0.45" />
+        </div>
+        <div class="telemetry-strip">
+          <div class="metric-box">
+            <span class="metric-label">Latency</span>
+            <span id="metric-latency" class="metric-val">— ms</span>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">Throughput</span>
+            <span id="metric-fps" class="metric-val">— FPS</span>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">Detected</span>
+            <span id="metric-count" class="metric-val">0</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Input Modality Tabs -->
+    <nav class="tabs" role="tablist" aria-label="Detection Input Modes">
+      <button class="tab-btn active" data-tab="image" role="tab" aria-selected="true">
+        Image Upload
+      </button>
+      <button class="tab-btn" data-tab="video" role="tab" aria-selected="false">
+        Video Upload
+      </button>
+      <button class="tab-btn" data-tab="camera" role="tab" aria-selected="false">
+        Live Camera
+      </button>
+    </nav>
+
+    <!-- TAB 1: IMAGE UPLOAD -->
+    <section id="tab-image" class="tab-panel active">
+      <div class="workspace-grid">
+        <div class="panel">
+          <h2>Static Image Detection</h2>
+          <label class="dropzone" id="image-dropzone">
+            <input type="file" id="image-input" accept="image/jpeg,image/png,image/webp,image/bmp" hidden />
+            <span class="dropzone-title">Drop an image here or click to browse</span>
+            <span class="dropzone-hint">Supports JPEG, PNG, WebP (max 15 MB)</span>
+          </label>
+          <div id="image-preview-wrap" class="media-wrap hidden">
+            <img id="image-result" alt="Annotated waste detection output" />
+          </div>
+          <div id="image-status" class="status-msg"></div>
+        </div>
+
+        <div class="panel">
+          <h2>Sorting Guidance &amp; Detections</h2>
+          <div id="image-guidelines" class="guidelines-list empty-state">
+            Upload an image to inspect detected waste items and recommended disposal streams.
+          </div>
+          <div id="image-detections-wrap" class="hidden">
+            <h3>Itemized Bounding Boxes</h3>
+            <div class="table-scroll">
+              <table class="det-table">
+                <thead>
+                  <tr>
+                    <th>Category</th>
+                    <th>Confidence</th>
+                    <th>Bin Stream</th>
+                  </tr>
+                </thead>
+                <tbody id="image-det-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: VIDEO UPLOAD -->
+    <section id="tab-video" class="tab-panel">
+      <div class="workspace-grid">
+        <div class="panel">
+          <h2>Stored Video Processing</h2>
+          <div class="inline-row">
+            <label for="video-stride">Process every</label>
+            <select id="video-stride">
+              <option value="1">1 frame (highest detail)</option>
+              <option value="2" selected>2 frames (balanced)</option>
+              <option value="3">3 frames (faster)</option>
+              <option value="5">5 frames (fast preview)</option>
+            </select>
+          </div>
+          <label class="dropzone" id="video-dropzone">
+            <input type="file" id="video-input" accept="video/mp4,video/avi,video/quicktime,video/webm" hidden />
+            <span class="dropzone-title">Drop a video file here or click to browse</span>
+            <span class="dropzone-hint">Supports MP4, AVI, MOV, WebM (max 100 MB)</span>
+          </label>
+          <div id="video-status" class="status-msg"></div>
+          <div id="video-result-wrap" class="media-wrap hidden">
+            <video id="video-player" controls playsinline></video>
+            <a id="video-download" class="btn btn-secondary" download>Download Annotated MP4</a>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h2>Cumulative Video Statistics</h2>
+          <div id="video-stats-grid" class="mini-stats hidden"></div>
+          <div id="video-guidelines" class="guidelines-list empty-state">
+            Upload a video to run frame-by-frame YOLOv8 detection and export annotated results.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: LIVE CAMERA -->
+    <section id="tab-camera" class="tab-panel">
+      <div class="workspace-grid">
+        <div class="panel">
+          <h2>Real-Time Webcam Detection</h2>
+          <div class="privacy-banner">
+            Frames are processed in transient memory only — no camera video is saved or persisted.
+          </div>
+          <div class="btn-row">
+            <button id="cam-start" class="btn btn-primary">Start Camera</button>
+            <button id="cam-stop" class="btn btn-danger" disabled>Stop Camera</button>
+          </div>
+          <div class="media-wrap camera-stage">
+            <video id="cam-video" autoplay playsinline muted class="hidden"></video>
+            <canvas id="cam-capture" class="hidden"></canvas>
+            <img id="cam-output" alt="Live annotated webcam stream" class="hidden" />
+            <div id="cam-placeholder" class="cam-placeholder">
+              Click <strong>Start Camera</strong> and grant browser permission to begin live detection.
+            </div>
+          </div>
+          <div id="cam-status" class="status-msg"></div>
+        </div>
+
+        <div class="panel">
+          <h2>Live Sorting Feedback</h2>
+          <div id="cam-guidelines" class="guidelines-list empty-state">
+            Hold waste items in front of your camera to receive instant classification and bin guidance.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6-CLASS REFERENCE -->
+    <section class="panel reference-panel">
+      <h2>Supported Waste Classification Streams (6 Classes)</h2>
+      <div id="category-cards" class="category-grid"></div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

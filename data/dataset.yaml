@@ -1,0 +1,16 @@
+# YOLOv8 6-Class Waste Classification Dataset Configuration
+# Partitioned 70% train / 20% val / 10% test per project proposal.
+
+path: ./data/waste_dataset
+train: images/train
+val: images/val
+test: images/test
+
+nc: 6
+names:
+  0: Biodegradable
+  1: Paper
+  2: Plastic
+  3: Cardboard
+  4: Metal
+  5: Glass
